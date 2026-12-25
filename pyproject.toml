@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "stream-agent"
+version = "1.0.0"
+description = "Real-time Kafka and Redis streaming analytics agent"
+requires-python = ">=3.11"
+dependencies = [
+  "confluent-kafka>=2.6,<3",
+  "redis>=5,<7",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30,<1",
+  "pydantic>=2.8,<3",
+  "httpx>=0.27,<1"
+]
+
+[tool.setuptools.packages.find]
+include = ["stream_agent*"]
+
+[tool.setuptools.package-data]
+stream_agent = ["dashboard.html", "dashboard.css", "dashboard.js"]

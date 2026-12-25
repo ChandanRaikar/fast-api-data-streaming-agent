@@ -1,0 +1,40 @@
+name: Test and scan
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install . pip-audit
+      - name: Unit tests and dependency audit
+        run: |
+          python -m unittest discover -s tests -v
+          python -m compileall -q stream_agent scripts tests
+          pip-audit --strict
+      - name: Dashboard syntax
+        run: node --check stream_agent/dashboard.js
+      - name: Build and start local dependencies
+        run: docker compose up -d --build
+      - name: Redis integration
+        run: RUN_REDIS_TESTS=1 python -m unittest discover -s tests -v
+      - name: Full-stack HTTP smoke test
+        run: |
+          for i in $(seq 1 40); do curl -fsS http://localhost:8000/health && break; sleep 3; done
+          python scripts/smoke_test.py
+      - name: Kafka transaction and duplicate contract
+        run: docker compose run --rm demo python -m stream_agent.contract
+      - name: Diagnostics on failure
+        if: failure()
+        run: docker compose logs --tail=100
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v

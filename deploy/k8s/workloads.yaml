@@ -1,0 +1,418 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stream-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: stream-api
+  template:
+    metadata:
+      labels:
+        app: stream-api
+        app.kubernetes.io/part-of: stream-agent
+      annotations:
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9100'
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app: stream-api
+      containers:
+      - name: api
+        image: stream-agent
+        imagePullPolicy: IfNotPresent
+        args:
+        - uvicorn
+        - stream_agent.api:app
+        - --host
+        - 0.0.0.0
+        - --port
+        - '8000'
+        - --limit-concurrency
+        - '256'
+        - --timeout-keep-alive
+        - '5'
+        envFrom:
+        - configMapRef:
+            name: stream-agent
+        env:
+        - name: APP_ROLE
+          value: api
+        - name: INSTANCE_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: stream-api-credentials
+              key: REDIS_URL
+        - name: KAFKA_SASL_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: stream-api-credentials
+              key: KAFKA_SASL_USERNAME
+        - name: KAFKA_SASL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: stream-api-credentials
+              key: KAFKA_SASL_PASSWORD
+        - name: STREAM_INGEST_KEY
+          valueFrom:
+            secretKeyRef:
+              name: stream-api-credentials
+              key: STREAM_INGEST_KEY
+        - name: STREAM_READ_KEY
+          valueFrom:
+            secretKeyRef:
+              name: stream-api-credentials
+              key: STREAM_READ_KEY
+        ports:
+        - name: http
+          containerPort: 8000
+        - name: metrics
+          containerPort: 9100
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 768Mi
+        startupProbe:
+          httpGet:
+            path: /livez
+            port: metrics
+          periodSeconds: 5
+          failureThreshold: 30
+        livenessProbe:
+          httpGet:
+            path: /livez
+            port: metrics
+          periodSeconds: 15
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: metrics
+          periodSeconds: 5
+          failureThreshold: 2
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 64Mi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: stream-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: stream-api
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: stream-detector
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: stream-detector
+  template:
+    metadata:
+      labels:
+        app: stream-detector
+        app.kubernetes.io/part-of: stream-agent
+      annotations:
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9100'
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app: stream-detector
+      containers:
+      - name: detector
+        image: stream-agent
+        imagePullPolicy: IfNotPresent
+        args:
+        - python
+        - -m
+        - stream_agent.worker
+        - detector
+        envFrom:
+        - configMapRef:
+            name: stream-agent
+        env:
+        - name: APP_ROLE
+          value: detector
+        - name: INSTANCE_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: stream-detector-credentials
+              key: REDIS_URL
+        - name: KAFKA_SASL_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: stream-detector-credentials
+              key: KAFKA_SASL_USERNAME
+        - name: KAFKA_SASL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: stream-detector-credentials
+              key: KAFKA_SASL_PASSWORD
+        ports:
+        - name: metrics
+          containerPort: 9100
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 768Mi
+        startupProbe:
+          httpGet:
+            path: /livez
+            port: metrics
+          periodSeconds: 5
+          failureThreshold: 30
+        livenessProbe:
+          httpGet:
+            path: /livez
+            port: metrics
+          periodSeconds: 15
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: metrics
+          periodSeconds: 5
+          failureThreshold: 2
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 64Mi
+  serviceName: stream-detector
+  podManagementPolicy: Parallel
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: stream-detector
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: stream-detector
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: stream-analyst
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: stream-analyst
+  template:
+    metadata:
+      labels:
+        app: stream-analyst
+        app.kubernetes.io/part-of: stream-agent
+      annotations:
+        prometheus.io/scrape: 'true'
+        prometheus.io/port: '9100'
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector:
+          matchLabels:
+            app: stream-analyst
+      containers:
+      - name: analyst
+        image: stream-agent
+        imagePullPolicy: IfNotPresent
+        args:
+        - python
+        - -m
+        - stream_agent.worker
+        - analyst
+        envFrom:
+        - configMapRef:
+            name: stream-agent
+        env:
+        - name: APP_ROLE
+          value: analyst
+        - name: INSTANCE_ID
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: stream-analyst-credentials
+              key: REDIS_URL
+        - name: KAFKA_SASL_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: stream-analyst-credentials
+              key: KAFKA_SASL_USERNAME
+        - name: KAFKA_SASL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: stream-analyst-credentials
+              key: KAFKA_SASL_PASSWORD
+        - name: AI_BASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: stream-analyst-credentials
+              key: AI_BASE_URL
+              optional: true
+        - name: AI_MODEL
+          valueFrom:
+            secretKeyRef:
+              name: stream-analyst-credentials
+              key: AI_MODEL
+              optional: true
+        - name: AI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: stream-analyst-credentials
+              key: AI_API_KEY
+              optional: true
+        ports:
+        - name: metrics
+          containerPort: 9100
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: 1000m
+            memory: 768Mi
+        startupProbe:
+          httpGet:
+            path: /livez
+            port: metrics
+          periodSeconds: 5
+          failureThreshold: 30
+        livenessProbe:
+          httpGet:
+            path: /livez
+            port: metrics
+          periodSeconds: 15
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: metrics
+          periodSeconds: 5
+          failureThreshold: 2
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+      volumes:
+      - name: tmp
+        emptyDir:
+          sizeLimit: 64Mi
+  serviceName: stream-analyst
+  podManagementPolicy: Parallel
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: stream-analyst
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: stream-analyst
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: stream-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: stream-api
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70

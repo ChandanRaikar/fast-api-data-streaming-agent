@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stream Agent — live monitoring</title>
+<link rel="stylesheet" href="/assets/dashboard.css">
+</head>
+<body><header><div><h1>Stream Agent</h1><div class="muted">Kafka · Redis · online anomaly detection</div></div><div class="status"><span id="dot" class="dot"></span><span id="status">Connecting</span></div></header>
+<main>
+<div class="controls"><input id="key" type="password" autocomplete="off" placeholder="API key (if configured)" aria-label="API key"><button id="connect">Connect</button><a href="/docs">API reference</a><span id="error" class="notice" role="status"></span></div>
+<div class="grid" id="metrics"></div>
+<section class="columns">
+<div class="panel"><h2>Recent readings</h2><div class="muted" id="chart-label">Most recent source and metric</div><canvas id="chart" aria-label="Line chart of recent readings"></canvas></div>
+<div class="panel"><h2>AI insights</h2><div id="insights" aria-live="polite" class="muted">Waiting for anomalies.</div></div>
+</section>
+<section class="panel"><h2>Event activity</h2><div class="scroll"><table><thead><tr><th>Time (local)</th><th>Source</th><th>Metric</th><th>Value</th><th>Status</th><th>Z-score</th></tr></thead><tbody id="events"></tbody></table></div></section>
+</main>
+<script defer src="/assets/dashboard.js"></script></body></html>

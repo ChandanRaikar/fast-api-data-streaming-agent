@@ -1,0 +1,38 @@
+groups:
+  - name: stream-agent
+    rules:
+      - alert: StreamAgentTargetDown
+        expr: up{job="stream-agent"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Stream agent metrics target unavailable
+      - alert: StreamAgentNotReady
+        expr: stream_agent_ready == 0
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: Stream agent pod not ready
+      - alert: StreamAgentDLQ
+        expr: sum(increase(stream_agent_dlq_total[10m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: Invalid events or capacity limits caused DLQ records
+      - alert: StreamAgentIngestionErrors
+        expr: sum(increase(stream_agent_kafka_ingest_errors_total[5m])) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Kafka ingress acknowledgements failing
+      - alert: StreamAgentRateLimited
+        expr: sum(increase(stream_agent_rate_limited_total[5m])) > 100
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: HTTP request limit exceeded

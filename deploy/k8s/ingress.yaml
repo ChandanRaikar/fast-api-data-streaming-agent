@@ -1,0 +1,26 @@
+# Requires your deployed ingress controller and a pre-existing TLS Secret.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: stream-agent
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "32k"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3700"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: ["stream.example.com"]
+      secretName: stream-agent-tls
+  rules:
+    - host: stream.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: stream-api
+                port:
+                  name: http
